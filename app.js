@@ -25,10 +25,10 @@ let bannerText = "";
 let bannerShowStop = false;
 let bannerKind = "normal"; // "normal" | "install"
 
-// Install banner (iPhone Safari only)
+// Install hint banner (iPhone Safari only)
 const INSTALL_DISMISS_KEY = "ap_install_hint_dismissed_at";
-const INSTALL_SNOOZE_DAYS = 3;        // TWEAK: show at most every N days (e.g. 1, 3, 7)
-const INSTALL_BANNER_MS = 15000;      // TWEAK: hint visibility duration
+const INSTALL_SNOOZE_DAYS = 3;       // TWEAK: show at most every N days (e.g. 1, 3, 7)
+const INSTALL_BANNER_MS = 15000;     // TWEAK: hint visibility duration (ms)
 
 ensureToast();
 
@@ -317,6 +317,7 @@ function renderTaskDetail() {
     <div id="checklist" class="checklist"></div>
   `;
 
+  // wire up fields
   const inpTitle = document.getElementById("inpTitle");
   const inpDesc  = document.getElementById("inpDesc");
   const inpTime  = document.getElementById("inpTime");
@@ -398,6 +399,7 @@ function renderTaskDetail() {
     render();
   });
 
+  // days of week UI
   renderDaysGrid(t, dowGrid);
 
   btnDaysAll.addEventListener("click", () => {
@@ -425,6 +427,7 @@ function renderTaskDetail() {
     render();
   });
 
+  // checklist (for today)
   checklist.innerHTML = "";
 
   if (t.steps.length === 0) {
@@ -464,6 +467,7 @@ function renderTaskDetail() {
 
       const nowCompleted = isCompletedOnDate(t, today);
 
+      // If this was the final step for the focused task, auto-jump to next (A + banner).
       if (!wasCompleted && nowCompleted) {
         handleJustCompleted(t.id);
         return;
@@ -481,6 +485,7 @@ function renderTaskDetail() {
     del.addEventListener("click", () => {
       t.steps = t.steps.filter(x => x.id !== s.id);
 
+      // Remove this step from all date progress
       for (const k of Object.keys(t.progress ?? {})) {
         const ids = new Set((t.progress[k]?.doneStepIds ?? []).filter(id => id !== s.id));
         t.progress[k] = { doneStepIds: Array.from(ids) };
@@ -523,12 +528,14 @@ function renderDaysGrid(t, container) {
 // Focus mode completion handling
 // ----------------------
 function handleJustCompleted(completedTaskId) {
+  // If focus mode isn't active for this task, just re-render.
   if (!activeTaskId || activeTaskId !== completedTaskId) {
     showBanner("Nice. Task completed.", { showStop: false, durationMs: 2200 });
     render();
     return;
   }
 
+  // Move to next visible task (auto-jump) and show a banner with a Stop option.
   const next = pickNextVisibleTask();
 
   if (!next) {
@@ -548,6 +555,8 @@ function handleJustCompleted(completedTaskId) {
 }
 
 function pickNextVisibleTask() {
+  // After completion, the completed task may disappear (Today view hides completed).
+  // Pick the first visible task in the current view.
   const visible = getVisibleTasks();
   return visible[0] ?? null;
 }
@@ -652,6 +661,7 @@ function openNewTaskModal() {
   mClose.addEventListener("click", close);
   mCancel.addEventListener("click", close);
 
+  // click outside closes
   back.addEventListener("click", (e) => { if (e.target === back) close(); });
 
   mCreate.addEventListener("click", () => {
@@ -677,6 +687,7 @@ function openNewTaskModal() {
     state.tasks.unshift(t);
     selectedTaskId = t.id;
 
+    // Switch to Today view so it feels like a real plan for the day
     viewMode = "today";
 
     persist();
@@ -684,6 +695,7 @@ function openNewTaskModal() {
     close();
   });
 
+  // focus title
   setTimeout(() => mTitle.focus(), 0);
 }
 
@@ -692,6 +704,7 @@ function openNewTaskModal() {
 // ----------------------
 function todayKey() {
   const d = new Date();
+  // local YYYY-MM-DD
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
@@ -711,6 +724,7 @@ function setDoneSet(t, dateKey, set) {
 
 function countDoneSteps(t, dateKey) {
   const set = getDoneSet(t, dateKey);
+  // only count ids that still exist as steps
   const stepIds = new Set(t.steps.map(s => s.id));
   let count = 0;
   for (const id of set) if (stepIds.has(id)) count++;
@@ -723,6 +737,7 @@ function isCompletedOnDate(t, dateKey) {
 }
 
 function cleanupProgressAfterStepChange(t) {
+  // Remove stale doneStepIds that no longer exist as steps
   const valid = new Set(t.steps.map(s => s.id));
   for (const k of Object.keys(t.progress ?? {})) {
     const ids = new Set((t.progress[k]?.doneStepIds ?? []).filter(id => valid.has(id)));
@@ -744,6 +759,7 @@ function summarizeSchedule(t, todayDow) {
 function ensureToast() {
   if (document.getElementById("apToast")) return;
 
+  // inject minimal CSS for focus + toast (keeps this change isolated to app.js)
   if (!document.getElementById("apToastStyle")) {
     const style = document.createElement("style");
     style.id = "apToastStyle";
@@ -777,6 +793,7 @@ function ensureToast() {
     </div>
   `;
 
+  // Insert directly under the sticky topbar
   const topbar = document.querySelector(".topbar");
   if (topbar?.parentNode) topbar.parentNode.insertBefore(wrap, topbar.nextSibling);
   else document.body.prepend(wrap);
@@ -824,8 +841,8 @@ function renderToast() {
   toast.classList.toggle("show", bannerVisible);
 }
 
-// Install banner helpers
 function dismissBanner() {
+  // Only persist "don't nag" when user explicitly dismisses the install hint.
   if (bannerKind === "install") {
     try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch {}
   }
@@ -836,6 +853,7 @@ function maybeShowInstallBanner() {
   if (!isIosSafari()) return;
   if (isInStandaloneMode()) return;
 
+  // Don't nag too often
   try {
     const last = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || "0");
     const minMs = INSTALL_SNOOZE_DAYS * 24 * 60 * 60 * 1000;
@@ -846,6 +864,7 @@ function maybeShowInstallBanner() {
 }
 
 function isInStandaloneMode() {
+  // iOS Safari uses navigator.standalone; others support display-mode media query.
   return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
          (window.navigator && window.navigator.standalone === true);
 }
